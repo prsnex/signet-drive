@@ -148,7 +148,12 @@ jobs:
       # RUSTSEC-2026-0620's waiver rests on every build using an exact stable rustc (its
       # AVX-512 code compiles only on nightly). The condition is checked where the waiver is
       # read (Chris, 2026-12-04); scripts-ci runs the script's self-test.
+      # Private repository only, as `alarm` and `heartbeat` are (Bob, v1.2.4): the condition is
+      # about our own builds, which all run here, and the public export carries this workflow but
+      # neither the script nor the Dockerfiles it reads. v1.2.4's public audit failed on exactly
+      # that (exit 127, publish-release run 47482370392, issue #729); v1.2.5 carries this guard.
       - name: Stable toolchain (the condition of RUSTSEC-2026-0620's waiver)
+        if: github.repository == 'prsnex/signet-drive-private'
         run: infrastructure/scripts/stable-toolchain-check.sh
 
   npm-audit:

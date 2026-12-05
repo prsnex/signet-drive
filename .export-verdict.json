@@ -1,7 +1,7 @@
 {
   "contract_version": 1,
-  "input_tag": "v1.2.4",
-  "input_commit": "18114017776679cf80ce897d9ef3e86f79fca783",
+  "input_tag": "v1.2.5",
+  "input_commit": "231cedb83119a84e84c58c7b5b35eeed96ba38c6",
   "tool_version": "0.2.3",
   "tool_sha256": "44abce78bc66c7c0cba129955067c43bd33001118dec12a4ed3e7e89a4c18a11",
   "allowlist_sha256": "369c7229572bcc70c02a495ebb1d2337f98404ff7f2840f665a320366422a21b",
