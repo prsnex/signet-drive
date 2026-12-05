@@ -133,9 +133,11 @@ verify_macos() {
   rm -rf "$pins_target"
   local ch="${CARGO_HOME:-$HOME/.cargo}"
   local rf="--remap-path-prefix=$SRC=/signet-src --remap-path-prefix=$ch=/cargo-home --remap-path-prefix=$pins_tc=/rustc-sysroot"
+  # `-p signet-cli` (bug288): the CLI as its own package, exactly as build-signet-release.sh builds it,
+  # so a tree without `server` (the public one) selects the same dependency features.
   say "building macOS signet (release, locked, pinned paths). This takes minutes."
   ( cd "$SRC" && RUSTFLAGS="$rf" CARGO_TARGET_DIR="$pins_target" \
-      cargo +signet-release-neutral build --release --locked --bin signet ) >>"$WORK/build-macos.log" 2>&1 \
+      cargo +signet-release-neutral build --release --locked -p signet-cli --bin signet ) >>"$WORK/build-macos.log" 2>&1 \
     || tool_err "macOS build failed (log: $WORK/build-macos.log)"
   local got; got=$(shasum -a 256 "$pins_target/release/signet" | awk '{print $1}')
   if [ "$got" = "$want" ]; then say "macos_signet: REPRODUCED-FULL"; return 0; fi
@@ -190,9 +192,9 @@ verify_linux() {
   docker volume create "$vol" >/dev/null
   docker run --rm --platform linux/arm64 -v "$SRC":/src:ro -v "$vol":/target -w /src \
     -e CARGO_TARGET_DIR=/target "$img" \
-    sh -c "apk add --no-cache musl-dev gcc make perl >/dev/null 2>&1 && cargo build --release --locked --bin signet" \
+    sh -c "apk add --no-cache musl-dev gcc make perl >/dev/null 2>&1 && cargo build --release --locked -p signet-cli --bin signet" \
     >>"$WORK/build-linux.log" 2>&1 || { docker volume rm "$vol" >/dev/null; tool_err "linux build failed (log: $WORK/build-linux.log)"; }
-  docker run --rm --platform linux/arm64 -v "$vol":/target -v "$WORK":/out alpine \
+  docker run --rm --platform linux/arm64 -v "$vol":/target -v "$WORK":/out alpine@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc \
     sh -c "cp /target/release/signet /out/signet-linux" >/dev/null 2>&1
   docker volume rm "$vol" >/dev/null
   local got; got=$(shasum -a 256 "$WORK/signet-linux" | awk '{print $1}')

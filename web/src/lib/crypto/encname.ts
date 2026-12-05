@@ -2,7 +2,9 @@
 // Copyright 2026 PRSN EX Inc.
 // Encrypted file/folder names (Envelope §7.3). A name is encrypted with its
 // share folder's metadata key (a per-root-folder AES key, itself wrapped to each
-// recipient via the §7.2 ECDH-ES+A256KW wrap). A256GCM; the AAD is
+// recipient via the hybrid ECDH-ES+ML-KEM-1024+A256KW wrap; writes are
+// hybrid-only, PQR §9.2, and the classical wrap is read as legacy only).
+// A256GCM; the AAD is
 // root_folder_id ‖ target_id (the 16-byte UUIDs), so a name ciphertext is bound
 // to its file/folder under its root — the server can't move an encrypted name to
 // another target. JSON envelope with separate base64url-no-pad iv/ct/tag fields.

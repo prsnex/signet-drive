@@ -304,9 +304,12 @@ REPRO_RUSTFLAGS="--remap-path-prefix=$REPO=/signet-src"
 REPRO_RUSTFLAGS="$REPRO_RUSTFLAGS --remap-path-prefix=$SIGNET_CARGO_HOME=/cargo-home"
 REPRO_RUSTFLAGS="$REPRO_RUSTFLAGS --remap-path-prefix=$REPRO_TOOLCHAIN=/rustc-sysroot"
 log "building release macOS signet (includes the Swift SE-PQC shim via cli/build.rs)…"
+# `-p signet-cli` (bug288): build the CLI as its own package. Without it every workspace member is
+# selected and `server`'s dependency features reach the CLI's shared crates, so the public tree
+# (which holds `server` back) built a different binary. Keep this flag identical in verify-release.sh.
 ( cd "$REPO" && RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }$REPRO_RUSTFLAGS" \
     CARGO_TARGET_DIR="$REPRO_TARGET" \
-    cargo +signet-release-neutral build --release --locked --bin signet )
+    cargo +signet-release-neutral build --release --locked -p signet-cli --bin signet )
 cp "$REPRO_TARGET/release/signet" "$APP/Contents/MacOS/signet"
 VERSION="$("$REPRO_TARGET/release/signet" --version | awk '{print $NF}')"
 log "signet version: $VERSION ($(du -h "$APP/Contents/MacOS/signet" | awk '{print $1}'))"
@@ -334,10 +337,10 @@ docker run --rm --platform linux/arm64 \
   -v "$REPO":/src:ro -v "$LINUX_VOLUME":/target -w /src \
   -e CARGO_TARGET_DIR=/target \
   "$LINUX_BUILDER_IMAGE" \
-  sh -c "apk add --no-cache musl-dev gcc make perl >/dev/null 2>&1 && cargo build --release --locked --bin signet"
+  sh -c "apk add --no-cache musl-dev gcc make perl >/dev/null 2>&1 && cargo build --release --locked -p signet-cli --bin signet"
 docker run --rm --platform linux/arm64 \
   -v "$LINUX_VOLUME":/target -v "$OUT":/out \
-  alpine sh -c "cp /target/release/signet /out/$LINUX_BIN_NAME"
+  alpine@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc sh -c "cp /target/release/signet /out/$LINUX_BIN_NAME"   # pinned by digest (Gus, 2026-12-05): a bare `alpine` pulls `latest` on a machine without it
 cp "$OUT/$LINUX_BIN_NAME" "$APP/Contents/Resources/$LINUX_BIN_NAME"
 chmod +x "$APP/Contents/Resources/$LINUX_BIN_NAME"
 log "bundled Linux helper: $(file "$APP/Contents/Resources/$LINUX_BIN_NAME")"
