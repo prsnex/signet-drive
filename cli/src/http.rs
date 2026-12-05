@@ -122,6 +122,9 @@ fn api_status_error(code: u16, body: String) -> CliError {
     if let Some(refusal) = epoch_refusal(code, &body) {
         return refusal;
     }
+    if let Some(refusal) = storage_refusal(code, &body) {
+        return refusal;
+    }
     match code {
         401 => CliError::authentication_failed(format!(
             "the server did not accept the request's authentication (HTTP 401): {body}"
@@ -137,6 +140,38 @@ fn api_status_error(code: u16, body: String) -> CliError {
         )),
         _ => network(format!("server returned HTTP {code}: {body}")),
     }
+}
+
+/// A 413 that is the server's storage verdict: `quota_exceeded` (the caller's own pool),
+/// `folder_owner_quota_exceeded` (the folder owner's pool, since v1.2.3's bug286) or
+/// `file_too_large` (the single-file ceiling). Exit 17 `authorization_denied`, whose
+/// contract is "the server authenticated the request and refused it" and names an
+/// over-quota account: a refusal a harness surfaces to a human, never a fault it retries.
+/// Until v1.2.4 these fell to `network` (exit 31, "back off and retry"); that mattered
+/// once the 1.2.4 pre-flight stopped reading the caller's pool in a folder the caller
+/// does not own, since the server's refusal is then the only one the caller meets (Bob,
+/// at #720). Exit 18 stays client-side only (its contract): a 413 is the server's answer.
+/// Any other 413 keeps the old mapping.
+fn storage_refusal(code: u16, body: &str) -> Option<CliError> {
+    if code != 413 {
+        return None;
+    }
+    let doc: serde_json::Value = serde_json::from_str(body).ok()?;
+    let error = doc.get("error")?;
+    let name = error.get("code")?.as_str()?;
+    if !matches!(
+        name,
+        "quota_exceeded" | "folder_owner_quota_exceeded" | "file_too_large"
+    ) {
+        return None;
+    }
+    let message = error
+        .get("message")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or(name);
+    Some(CliError::authorization_denied(format!(
+        "the server refused the upload for storage (HTTP 413 {name}): {message}"
+    )))
 }
 
 /// A 410 `epoch_retired` or 404 `epoch_unknown` in the server's error envelope
@@ -1291,6 +1326,33 @@ mod tests {
             missing.message.contains("recipient_not_found"),
             "the server's specific error code should survive in the message",
         );
+
+        // v1.2.4: the server's storage verdicts are refusals (17), named by their code.
+        for name in [
+            "quota_exceeded",
+            "folder_owner_quota_exceeded",
+            "file_too_large",
+        ] {
+            let body = format!(r#"{{"error":{{"code":"{name}","message":"m-{name}"}}}}"#);
+            let refused = api_status_error(413, body);
+            assert_eq!(refused.exit_code, 17, "{name}");
+            assert_eq!(refused.code, "authorization_denied", "{name}");
+            assert!(refused.message.contains(name), "{}", refused.message);
+            assert!(
+                refused.message.contains(&format!("m-{name}")),
+                "{}",
+                refused.message
+            );
+        }
+        // Any other 413, or one whose body is not the envelope, keeps the old mapping.
+        let other = api_status_error(413, r#"{"error":{"code":"payload_weird"}}"#.into());
+        assert_eq!(other.exit_code, 31);
+        assert!(is_unmapped_status(&other, 413));
+        let bare = api_status_error(413, "quota_exceeded".into());
+        assert_eq!(bare.exit_code, 31, "not the JSON envelope");
+        // The same code under another status is not a storage verdict.
+        let wrong_status = api_status_error(400, r#"{"error":{"code":"quota_exceeded"}}"#.into());
+        assert_eq!(wrong_status.exit_code, 31);
 
         let conflict = api_status_error(409, "version_conflict".into());
         assert_eq!(conflict.exit_code, 27);

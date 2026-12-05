@@ -44,6 +44,9 @@ on:
   push:
     branches: [main]
     paths:
+      - 'rust-toolchain.toml'
+      - 'server/Dockerfile'
+      - 'infrastructure/scripts/stable-toolchain-check.sh'
       - '**/Cargo.lock'
       - '**/Cargo.toml'
       - 'web/package-lock.json'
@@ -53,6 +56,9 @@ on:
       - '.github/workflows/audit.yml'
   pull_request:
     paths:
+      - 'rust-toolchain.toml'
+      - 'server/Dockerfile'
+      - 'infrastructure/scripts/stable-toolchain-check.sh'
       - '**/Cargo.lock'
       - '**/Cargo.toml'
       - 'web/package-lock.json'
@@ -139,6 +145,11 @@ jobs:
           awk '/^ignore = \[/{p=1} p{print} p && /^\]/{exit}' .cargo/audit.toml
       - name: cargo audit
         run: cargo audit
+      # RUSTSEC-2026-0620's waiver rests on every build using an exact stable rustc (its
+      # AVX-512 code compiles only on nightly). The condition is checked where the waiver is
+      # read (Chris, 2026-12-04); scripts-ci runs the script's self-test.
+      - name: Stable toolchain (the condition of RUSTSEC-2026-0620's waiver)
+        run: infrastructure/scripts/stable-toolchain-check.sh
 
   npm-audit:
     name: npm audit (web)
@@ -150,7 +161,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '26.12.1'
+          node-version: '26.14.0'
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci

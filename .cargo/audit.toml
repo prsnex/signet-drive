@@ -49,17 +49,21 @@ ignore = [
     # deletes this entry, its audit passing without it.
     "RUSTSEC-2026-0459",
 
-    # url 2.5.8 — stack overflow in `Url::origin()` and `url::quirks::origin()` on a `blob:`
-    # URL nested thousands deep (published 2026-11-20; denial of service; fixed in 2.5.9,
-    # published 2026-11-20 23:03Z). IN OUR BUILD GRAPH, server and CLI: aws-sdk-s3, lettre,
-    # sqlx and webauthn-rs in the server, ureq in the CLI. NOT REACHABLE, read at source
-    # (Hlin, 2026-11-22): neither our code nor any dependent calls `quirks::origin`, and the
-    # one `Url::origin()` call is webauthn-rs-core 0.5.5 `origins_match` (core.rs:1225). It
-    # runs after an exact-equality return and a scheme check against our `https` origin, so
-    # a `blob:` client origin is refused first, and an `https` one cannot recurse. Taking
-    # 2.5.9 moves the CLI's closure, which would add a CLI release to v1.2.3. Waived for
-    # v1.2.3 by ruling (Chris, 2026-11-22): not reachable, and the fix carries a CLI release,
-    # so it ships with the next release. EXIT: the next release takes url >= 2.5.9, with its
-    # CLI release, and deletes this entry, its audit passing without it.
-    "RUSTSEC-2026-0592",
+    # curve25519-dalek 4.1.3 — the AVX-512 (IFMA) backend can compute a wrong scalar
+    # multiplication on an attacker-chosen Edwards or Ristretto point (published 2026-11-29;
+    # no severity score; fixed in 5.1.0). IN OUR BUILD GRAPH through vrf-r255 0.1.0 alone
+    # (signet-crypto: the transparency log's VRF index, in server, CLI and wasm). NOT IN OUR
+    # BINARIES, read at source (Bob, 2026-12-02; Hlin, 2026-12-04): for 4.0.0 to 4.1.3 the
+    # advisory needs a nightly compiler, and in 4.1.3 every AVX-512 arm of backend/mod.rs is
+    # behind `cfg(nightly)`, which build.rs sets only when rustc reports the nightly channel.
+    # Every build of ours uses an exact stable rustc (rust-toolchain.toml; the image builders
+    # pinned by digest to the same release). NO SIMPLE BUMP: vrf-r255 0.1.0 (2024-03) is its
+    # newest release and requires curve25519-dalek ^4. Waived by ruling (Chris, 2026-12-04),
+    # on one condition that a machine keeps: infrastructure/scripts/stable-toolchain-check.sh,
+    # run beside this audit and by scripts-ci, refuses a channel that is not an exact stable
+    # release, a release builder on another rustc, and any request for nightly. EXIT: a
+    # vrf-r255 on curve25519-dalek >= 5.1.0, or a patched or replaced VRF crate (a crypto
+    # change, Gus's ground, considered beside the RustCrypto 0.14 migration), deletes this
+    # entry and the check, its audit passing without them.
+    "RUSTSEC-2026-0620",
 ]

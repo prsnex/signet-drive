@@ -888,7 +888,7 @@ mod tests {
         assert_eq!(line, "this Mac's config already names this agent.");
         let line = existing_config_line(
             &path,
-            "https://staging.drive.mysignet.ca",
+            "https://other-server.example",
             "tester-ai-signing",
             "tester-ai",
         );

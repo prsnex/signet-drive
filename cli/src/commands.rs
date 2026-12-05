@@ -3674,7 +3674,10 @@ pub fn upload(
     // re-checking capacity would find `available` short by exactly this file's size
     // and refuse every resume — turning a recovery path into a guaranteed failure.
     // Do not hoist this next to `chunk_plan` or above the resume attempt.
-    preflight_capacity(keystore, &signing_label, server_url, &me, declared_size)?;
+    //
+    // v1.2.4 (bug286's client half; design v03 §4.8, a known limit until this release):
+    // the check now runs just below, once the recipient read has named the folder's
+    // owner, and still before initiate reserves anything or a byte moves. See there.
 
     // A fresh DEK, self-wrapped to my KEM key (I must be able to read my own
     // file) — hybrid when my attested bundle is hybrid.
@@ -3707,7 +3710,7 @@ pub fn upload(
     }];
     // The recipient set and every recipient's verification answer for one
     // epoch, or are read again from a fresh anchor (design §10.4).
-    let recipient_wraps = crate::anchors::once_more_on_epoch_change(|attempt| {
+    let (recipient_wraps, folder_owner) = crate::anchors::once_more_on_epoch_change(|attempt| {
         let recipients = http::get_json_signed(
             keystore,
             &signing_label,
@@ -3758,9 +3761,26 @@ pub fn upload(
                 wrapped_dek: wrap_dek_for(&recipient_keys, &dek)?,
             });
         }
-        Ok(wraps)
+        Ok((wraps, folder_owner_id(&recipients)))
     })?;
     wrapped_deks.extend(recipient_wraps);
+
+    // bug070's pre-check, BEFORE initiate (which reserves quota) and before any byte.
+    // Since v1.2.3 (bug286) a file is charged to the OWNER of the folder it is uploaded
+    // into, and this caller cannot read another account's pool. So the pool half runs
+    // only in a folder the caller owns; elsewhere the server's refusal decides (HTTP 413
+    // `folder_owner_quota_exceeded`, naming the owner's storage). The per-file ceiling
+    // still applies everywhere. The web client has done the same since v1.2.3
+    // (`ownsCurrentRoot`); this is the PRSN half, parity under the load-bearing principle.
+    let pool_applies = pool_check_applies(folder_owner.as_deref(), &account_id);
+    preflight_capacity(
+        keystore,
+        &signing_label,
+        server_url,
+        &me,
+        declared_size,
+        pool_applies,
+    )?;
 
     // Initiate the multipart upload (reserves quota, returns one part URL per chunk).
     let initiate_body = InitiateBody {
@@ -4145,17 +4165,22 @@ fn preflight_capacity(
     server_url: &str,
     me: &serde_json::Value,
     declared_size: i64,
+    pool_applies: bool,
 ) -> Result<()> {
     let ceiling = me.get("max_upload_size_bytes").and_then(|v| v.as_i64());
     // A failed read yields None, which `capacity_refusal` treats as fail-open by
     // contract — the escape hatch lives in the rule, not scattered through the I/O.
-    let remaining = http::get_json_signed(keystore, signing, server_url, "/v1/me/quota")
-        .ok()
-        .and_then(|quota| {
-            let used = quota.get("bytes_used").and_then(|v| v.as_i64())?;
-            let limit = quota.get("bytes_quota").and_then(|v| v.as_i64())?;
-            Some((limit - used).max(0))
-        });
+    // Not read at all in a folder someone else owns: the caller's own pool is not the
+    // one this upload will be charged to (v1.2.4; `pool_check_applies`).
+    let remaining = pool_remaining(pool_applies, || {
+        http::get_json_signed(keystore, signing, server_url, "/v1/me/quota")
+            .ok()
+            .and_then(|quota| {
+                let used = quota.get("bytes_used").and_then(|v| v.as_i64())?;
+                let limit = quota.get("bytes_quota").and_then(|v| v.as_i64())?;
+                Some((limit - used).max(0))
+            })
+    });
     match capacity_refusal(declared_size, ceiling, remaining) {
         // bug070 follow-up (S140): a capacity condition is NOT an invalid argument.
         // The command line was well-formed and the identical invocation succeeds once
@@ -4175,6 +4200,30 @@ fn preflight_capacity(
 /// the quota read failed. **Both proceed** — the server is authoritative and refuses
 /// an impossible upload before any byte reaches storage, so failing closed on missing
 /// local information would only block legitimate work.
+/// The account that owns a share folder, from `/v1/share-folders/{root}/recipients`
+/// (`owner.recipient_account_id`). `None` when the response does not say.
+fn folder_owner_id(recipients: &serde_json::Value) -> Option<String> {
+    recipients
+        .get("owner")?
+        .get("recipient_account_id")?
+        .as_str()
+        .map(str::to_string)
+}
+
+/// Whether the caller's OWN pool is the one this upload will be charged to: only in a
+/// folder the caller owns (bug286, v1.2.3: a file belongs to its folder's owner). An
+/// owner the response did not name is read as the caller's, which keeps the pre-v1.2.4
+/// check rather than dropping it on a missing field.
+fn pool_check_applies(folder_owner: Option<&str>, caller: &str) -> bool {
+    folder_owner.is_none_or(|owner| owner == caller)
+}
+
+/// The caller's remaining pool, read by `read` only when the pool half applies; never
+/// read otherwise (a separate function so a test can prove the read is skipped).
+fn pool_remaining(pool_applies: bool, read: impl FnOnce() -> Option<i64>) -> Option<i64> {
+    if pool_applies { read() } else { None }
+}
+
 fn capacity_refusal(
     declared_size: i64,
     ceiling: Option<i64>,
@@ -6829,6 +6878,77 @@ mod tests {
     /// fix its command line — the one action that cannot help, since the identical
     /// invocation succeeds the moment space exists. The assertion is on the number and
     /// the machine code together, since `--json-errors` consumers key on the latter.
+    /// v1.2.4 (bug286's client half, design v03 §4.8): the caller's own pool is checked
+    /// only in a folder the caller owns. In a folder someone else owns the upload is
+    /// charged to that owner, so the caller's pool says nothing about it.
+    #[test]
+    fn the_pool_pre_check_runs_only_in_a_folder_the_caller_owns() {
+        assert!(
+            pool_check_applies(Some("me"), "me"),
+            "the caller's own folder"
+        );
+        assert!(
+            !pool_check_applies(Some("someone-else"), "me"),
+            "another account's folder: the server decides, naming the owner's storage"
+        );
+        assert!(
+            pool_check_applies(None, "me"),
+            "an owner the response did not name keeps the pre-v1.2.4 check"
+        );
+        // Not a prefix or case match: account ids are compared whole.
+        assert!(!pool_check_applies(Some("me-2"), "me"));
+        assert!(!pool_check_applies(Some("ME"), "me"));
+        assert!(
+            !pool_check_applies(Some("me"), "me-2"),
+            "the owner's id a prefix of the caller's"
+        );
+    }
+
+    #[test]
+    fn the_folder_owner_is_read_from_the_recipients_response() {
+        let owned = serde_json::json!({
+            "owner": { "recipient_account_id": "acct-owner", "handle": "h" },
+            "recipients": [{ "recipient_account_id": "acct-member" }]
+        });
+        assert_eq!(folder_owner_id(&owned).as_deref(), Some("acct-owner"));
+        assert_eq!(
+            folder_owner_id(&serde_json::json!({ "recipients": [] })),
+            None
+        );
+        assert_eq!(
+            folder_owner_id(&serde_json::json!({ "owner": { "recipient_account_id": 7 } })),
+            None,
+            "a non-string id is not an owner"
+        );
+        assert_eq!(folder_owner_id(&serde_json::json!({ "owner": null })), None);
+    }
+
+    #[test]
+    fn the_pool_is_not_read_in_another_owners_folder() {
+        assert_eq!(
+            pool_remaining(false, || panic!("the caller's pool must not be read here")),
+            None
+        );
+        assert_eq!(pool_remaining(true, || Some(42)), Some(42));
+        assert_eq!(
+            pool_remaining(true, || None),
+            None,
+            "a failed read stays fail-open"
+        );
+    }
+
+    /// In another owner's folder no pool figure is read, so a caller with nothing left
+    /// in its own pool is not refused; the ceiling still refuses everywhere.
+    #[test]
+    fn without_the_pool_half_only_the_ceiling_refuses() {
+        assert_eq!(capacity_refusal(500, Some(1000), None), None);
+        assert!(capacity_refusal(1001, Some(1000), None).is_some());
+        assert!(
+            capacity_refusal(500, Some(1000), Some(0)).is_some(),
+            "control: the pool half refuses when it runs"
+        );
+    }
+
     #[test]
     fn a_capacity_refusal_is_insufficient_storage_not_invalid_arguments() {
         let err = CliError::insufficient_storage("not enough storage: …");

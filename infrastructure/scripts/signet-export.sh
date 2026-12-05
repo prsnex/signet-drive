@@ -14,7 +14,7 @@
 # Stage 2 (public CI) re-proves the non-secret-dependent subset.
 set -u
 
-VERSION="0.2.2"
+VERSION="0.2.3"
 CONTRACT_VERSION=1
 SELF_SHA=$(shasum -a 256 "$0" | awk '{print $1}')
 
@@ -38,6 +38,9 @@ warn_opt() { OPT_UNMATCHED=$((OPT_UNMATCHED+1)); echo "  ! optional-unmatched: $
 INFRA_IP='148.113.''205.244'                 # split: the quad never appears in source
 INFRA_IP_RE="\\b${INFRA_IP//./\\.}\\b"       # ERE form, dots escaped
 AWS_EX_KEY='AKIA''IOSFODNN7EXAMPLE'          # AWS documentation example key, split
+# GitHub App tokens, both shapes, split so this file never carries one whole. Not tokens.
+GH_APP_EX_OLD='gh''s_''EXAMPLE0000000000000000000000000000000'
+GH_APP_EX_NEW='gh''s_''000000_EXAMPLE.not.a-token_0000000000'   # the stateless shape of 2026-10, with dots and dashes
 
 # Substrate + local-environment terms (Chris's ruling, 2026-08-10: no model or
 # vendor substrate may be associated with any public artifact; names Hlin, Gus,
@@ -202,6 +205,8 @@ st_case() { # $1 name, $2 expected verdict, $3 expected-failing ids (space-sep, 
 st_noop() { :; }
 st_env()       { printf 'SECRET=x\n' > "$1/.env"; echo '.env' >> "$2"; }
 st_secret()    { mkdir -p "$1/conf"; printf 'key = %s\n' "$AWS_EX_KEY" > "$1/conf/c.txt"; echo 'conf/c.txt' >> "$2"; }
+st_secret_app_old() { mkdir -p "$1/conf"; printf 'token = %s\n' "$GH_APP_EX_OLD" > "$1/conf/c.txt"; echo 'conf/c.txt' >> "$2"; }
+st_secret_app_new() { mkdir -p "$1/conf"; printf 'token = %s\n' "$GH_APP_EX_NEW" > "$1/conf/c.txt"; echo 'conf/c.txt' >> "$2"; }
 st_host_stg()  { mkdir -p "$1/conf"; printf 'host: staging.example.com\n' > "$1/conf/h.txt"; echo 'conf/h.txt' >> "$2"; }
 st_host_port() { mkdir -p "$1/conf"; printf 'addr: service.local:8443\n' > "$1/conf/h.txt"; echo 'conf/h.txt' >> "$2"; }
 st_host_1918() { mkdir -p "$1/conf"; printf 'peer 10.0.0.5\n' > "$1/conf/h.txt"; echo 'conf/h.txt' >> "$2"; }
@@ -262,6 +267,8 @@ run_self_test() {
   echo "-- each check MUST be demonstrably failable --" >&2
   st_case "leak.paths"            GATE-FAIL "leak.paths"        st_env
   st_case "leak.secrets"          GATE-FAIL "leak.secrets"      st_secret
+  st_case "leak.secrets/app-token" GATE-FAIL "leak.secrets"     st_secret_app_old
+  st_case "leak.secrets/app-stateless" GATE-FAIL "leak.secrets" st_secret_app_new
   st_case "leak.hostnames/stg"    GATE-FAIL "leak.hostnames"    st_host_stg
   st_case "leak.hostnames/port"   GATE-FAIL "leak.hostnames"    st_host_port
   st_case "leak.hostnames/rfc1918" GATE-FAIL "leak.hostnames"   st_host_1918
@@ -559,9 +566,11 @@ while IFS= read -r hit; do n=$((n+1)); note "leak.substrate: $hit"; done < <(
 record leak.substrate "$([ $n -eq 0 ] && echo pass || echo fail)" $n
 
 # 2. leak.secrets; credential-shaped content (content-free reporting: path only)
+# gh[sour]_ covers GitHub's App, OAuth, user-to-server and refresh tokens. The App token is
+# stateless since 2026-10, with dots and dashes after an underscore, so its set is wider.
 n=0
 while IFS= read -r hit; do n=$((n+1)); note "leak.secrets: $hit"; done < <(
-  grep -rlE -- "-----BEGIN [A-Z ]*PRIVATE KEY|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}" \
+  grep -rlE -- "-----BEGIN [A-Z ]*PRIVATE KEY|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|gh[sour]_[A-Za-z0-9._-]{20,}" \
     "$OUT" 2>/dev/null | sed "s|^$OUT/||"
 )
 record leak.secrets "$([ $n -eq 0 ] && echo pass || echo fail)" $n

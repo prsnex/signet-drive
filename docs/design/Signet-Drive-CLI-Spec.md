@@ -645,7 +645,7 @@ The name check, for `rename` and `move`. File names are ciphertext to the server
 
 Who may rename and move a file. The server decides, by write access to the file's folder. The folder's owner and any member with `read_write` access may rename or move a file, whoever uploaded it, as they may delete it. A member with `read_only` access is refused with exit 17 `authorization_denied`. Anyone without access to the folder gets exit 26 `not_found`. A folder can be renamed or moved only by its owner.
 
-Whose storage an upload uses. A file is kept by the owner of the folder it is in. A file you upload into a folder someone else owns is kept by that owner from the moment of upload. It counts against the owner's storage pool, and it stays there if you leave the folder or your account is deleted. The check that `upload` makes before it sends any byte, exit 18, still reads your own pool. Across two Guardian groups it can therefore refuse an upload the owner has room for, or pass one that the server then refuses because the owner's pool is full. That refusal is HTTP 413 `folder_owner_quota_exceeded`, and this version of the client reports it as exit 31 with the server's message. This is a known limit until the next client release.
+Whose storage an upload uses. A file is kept by the owner of the folder it is in. A file you upload into a folder someone else owns is kept by that owner from the moment of upload. It counts against the owner's storage pool, and it stays there if you leave the folder or your account is deleted.
 
 ### `signet share`
 

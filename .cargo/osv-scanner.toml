@@ -28,6 +28,6 @@ ignoreUntil = 2026-12-31T00:00:00Z
 reason = "libsqlite3-sys 0.30.1 (bundled SQLite, CVE-2026-119375), locked only under the unused sqlx-sqlite backend; in no build graph, and no sqlx release takes the fix yet. Rationale and exit: .cargo/audit.toml."
 
 [[IgnoredVulns]]
-id = "RUSTSEC-2026-0592"
-ignoreUntil = 2026-12-31T00:00:00Z
-reason = "url 2.5.8, stack overflow in Url::origin() on nested blob: URLs; not reachable (its one caller, webauthn-rs-core origins_match, refuses a non-https scheme first). Waived for v1.2.3 by Chris; url >= 2.5.9 ships in the next release. Rationale and exit: .cargo/audit.toml."
+id = "RUSTSEC-2026-0620"
+ignoreUntil = 2027-03-31T00:00:00Z
+reason = "curve25519-dalek 4.1.3 via vrf-r255 0.1.0, the AVX-512 backend's wrong scalar multiplication; compiled only on a nightly rustc, and every build of ours is an exact stable release (stable-toolchain-check.sh keeps it so). Waived by Chris, 2026-12-04. Rationale and exit: .cargo/audit.toml."

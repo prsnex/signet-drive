@@ -69,12 +69,12 @@ LINUX_VOLUME="signet-linux-target"
 LINUX_BIN_NAME="signet-linux-arm64"
 # The Linux-helper builder image, PINNED BY DIGEST (R5 / the Bug026 copy-exact
 # lesson): a floating `rust:alpine` re-resolves per machine/day and silently
-# changes the toolchain under the byte-identical-rebuild claim. rust:1.99.1-alpine
-# (rustc 1.99.1, Alpine 3.24.3), moved with rust-toolchain.toml at v1.1.1; before it,
-# rust 1.96.0 on Alpine 3.23.4, the S002 byte-for-byte Linux match's lineage (Gus, 260704).
+# changes the toolchain under the byte-identical-rebuild claim. rust:1.100.1-alpine
+# (rustc 1.100.1, Alpine 3.24.4), moved with rust-toolchain.toml at v1.2.4; rustc 1.99.1 on
+# Alpine 3.24.3 from v1.1.1; before that, rust 1.96.0 on Alpine 3.23.4, the S002 byte-for-byte Linux match's lineage (Gus, 260704).
 # Bump deliberately: update the digest + note the rustc/alpine versions in the
 # commit message; the manifest records it per-release either way.
-LINUX_BUILDER_IMAGE="rust@sha256:7e9e2d068a107a2adafd19930011178d14a78326053cd4c3a9f7ad3fd049557d"
+LINUX_BUILDER_IMAGE="rust@sha256:18f976945a72e7862f00f6aa3b3c96e4abb0db4316dbb098498b0eb1b936c915"
 
 log()  { echo "→ $*"; }
 die()  { echo "ERROR: $*" >&2; exit 1; }

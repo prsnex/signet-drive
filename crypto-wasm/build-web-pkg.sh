@@ -47,10 +47,10 @@ set -euo pipefail
 # The wasm-bindgen CLI must be the version Cargo.lock resolves for the `wasm-bindgen`
 # crate (the glue and the module must agree); a mismatch stops the build here.
 WASM_BINDGEN_VERSION="0.2.122"
-# rust:1.99.1-bookworm, digest-pinned (multi-arch manifest; --platform selects
+# rust:1.100.1-bookworm, digest-pinned (multi-arch manifest; --platform selects
 # amd64). Bump together with rust-toolchain.toml — the image toolchain must
 # match the pin or rustup downloads inside the container.
-RUST_IMAGE="rust@sha256:9181b56c2a21ab1d5e73cffe04fc762426d30aa7fac3c91141dd033f49a7fc8b"
+RUST_IMAGE="rust@sha256:49b7b30d7c9511319995d1d5f6ad7a1859588064d6d8cb67dac487c548d71d86"
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 locked="$(awk '/^name = "wasm-bindgen"$/{getline; gsub(/version = |"/, ""); print; exit}' "$REPO_ROOT/Cargo.lock")"

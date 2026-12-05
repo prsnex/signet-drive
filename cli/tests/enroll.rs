@@ -426,7 +426,7 @@ fn enroll_never_rewrites_an_existing_config() {
     let tmp = TempDir::new().unwrap();
     let port = start_mock(happy());
     let config = tmp.path().join("config.toml");
-    let before = "# the human's own\nserver_base_url = \"https://staging.drive.mysignet.ca\"\n";
+    let before = "# the human's own\nserver_base_url = \"https://other-server.example\"\n";
     std::fs::write(&config, before).unwrap();
 
     let out = run_enroll_with_config(&tmp, port, &config, &["testcode"]);
@@ -442,7 +442,7 @@ fn enroll_never_rewrites_an_existing_config() {
     );
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
-        stderr.contains("names the server https://staging.drive.mysignet.ca"),
+        stderr.contains("names the server https://other-server.example"),
         "{stderr}"
     );
 }
